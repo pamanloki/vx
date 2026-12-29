@@ -1,6 +1,8 @@
 //! Interactive package browser.
 
+mod clean;
 mod draw;
+mod job;
 mod state;
 
 use std::io;
@@ -17,7 +19,7 @@ pub fn run() -> io::Result<()> {
         loop {
             app.receive();
             term.draw(|f| app.draw(f))?;
-            if event::poll(Duration::from_millis(100))?
+            if event::poll(Duration::from_millis(50))?
                 && let Event::Key(key) = event::read()?
                 && key.kind == KeyEventKind::Press
                 && !app.key(key, &mut term)?

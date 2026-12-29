@@ -15,23 +15,29 @@ use ratatui::widgets::ListState;
 use crate::exec;
 use crate::query::{self, Entry};
 
+use super::clean::{self, Item, Junk};
+use super::job::Job;
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum View {
     All,
     Installed,
     Updates,
+    Clean,
 }
 
-pub(super) const VIEWS: [(View, &str); 3] = [
+pub(super) const VIEWS: [(View, &str); 4] = [
     (View::Installed, "Installed"),
     (View::All, "All"),
     (View::Updates, "Updates"),
+    (View::Clean, "Clean"),
 ];
 
 pub(super) enum Loaded {
     All(Vec<Entry>),
     Updates(HashMap<String, String>),
     Info(String, Vec<(String, Vec<String>)>),
+    Junk(Junk),
 }
 
 pub(super) enum Action {
@@ -55,6 +61,13 @@ pub(super) struct Browser {
     pub(super) asked: String,
     pub(super) scroll: u16,
     pub(super) loading: bool,
+    pub(super) job: Option<Job>,
+    pub(super) junk: Option<Junk>,
+    pub(super) clean_at: usize,
+    pub(super) marked_kernels: BTreeSet<String>,
+    /// a cleanup waiting for "y"
+    pub(super) confirm: Option<(String, Vec<String>)>,
+    pub(super) error: String,
     pub(super) tx: Sender<Loaded>,
     pub(super) rx: Receiver<Loaded>,
 }
@@ -77,6 +90,12 @@ impl Browser {
             asked: String::new(),
             scroll: 0,
             loading: true,
+            job: None,
+            junk: None,
+            clean_at: 0,
+            marked_kernels: BTreeSet::new(),
+            confirm: None,
+            error: String::new(),
             tx,
             rx,
         };
@@ -94,6 +113,10 @@ impl Browser {
         let tx = self.tx.clone();
         thread::spawn(move || {
             let _ = tx.send(Loaded::Updates(query::updates()));
+        });
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let _ = tx.send(Loaded::Junk(clean::scan()));
         });
     }
 
@@ -116,6 +139,7 @@ impl Browser {
                 // a search from here covers every package
                 View::Installed => p.installed || !q.is_empty(),
                 View::Updates => self.updates.contains_key(&p.name),
+                View::Clean => false,
             };
             if !visible {
                 continue;
@@ -150,7 +174,9 @@ impl Browser {
             return;
         }
         let at = self.list.selected().unwrap_or(0) as isize;
-        let next = at.saturating_add(by).clamp(0, self.shown.len() as isize - 1);
+        let next = at
+            .saturating_add(by)
+            .clamp(0, self.shown.len() as isize - 1);
         self.list.select(Some(next as usize));
     }
 
@@ -168,10 +194,18 @@ impl Browser {
                     self.updates = u;
                     self.refilter();
                 }
+                Loaded::Junk(junk) => {
+                    self.marked_kernels.retain(|k| junk.kernels.contains(k));
+                    self.clean_at = self.clean_at.min(junk.items().len() - 1);
+                    self.junk = Some(junk);
+                }
                 Loaded::Info(name, props) => {
                     self.info.insert(name, props);
                 }
             }
+        }
+        if self.job.as_mut().is_some_and(Job::poll) {
+            self.reload();
         }
         let name = self.current().map(|p| p.name.clone()).unwrap_or_default();
         if name != self.asked {
@@ -198,6 +232,20 @@ impl Browser {
     /// Returns false to quit.
     pub(super) fn key(&mut self, key: KeyEvent, term: &mut DefaultTerminal) -> io::Result<bool> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if self.job.is_some() {
+            self.job_key(key.code, ctrl);
+            return Ok(true);
+        }
+        self.error.clear();
+        if let Some((_, command)) = self.confirm.take() {
+            if key.code == KeyCode::Char('y') {
+                self.start(&command[0], &command[1..], term)?;
+            }
+            return Ok(true);
+        }
+        if self.view == View::Clean && !(ctrl || key.code == KeyCode::Tab) {
+            return Ok(self.clean_key(key.code));
+        }
         match key.code {
             KeyCode::Char('c') if ctrl => return Ok(false),
             KeyCode::Down => self.step(1),
@@ -248,42 +296,132 @@ impl Browser {
         Ok(true)
     }
 
-    /// Leave the UI, let xbps talk to the user, then come back and reload.
+    /// Run xbps inside the panel; it asks its own questions there.
     pub(super) fn act(&mut self, action: Action, term: &mut DefaultTerminal) -> io::Result<()> {
-        let names: Vec<String> = if self.marked.is_empty() {
+        let mut names: Vec<String> = if self.marked.is_empty() {
             self.current().map(|p| p.name.clone()).into_iter().collect()
         } else {
             self.marked.iter().cloned().collect()
         };
-        if names.is_empty() && !matches!(action, Action::Upgrade) {
+        if matches!(action, Action::Upgrade) {
+            names.clear();
+        } else if names.is_empty() {
             return Ok(());
         }
-        ratatui::restore();
-        let ok = match action {
+        let flags: &[&str] = match action {
             // plain install skips outdated packages, so update those
             Action::Install if names.iter().any(|n| self.updates.contains_key(n)) => {
-                exec::sudo_run("xbps-install", &["-Su"], &names)
+                &["xbps-install", "-Su"]
             }
-            Action::Install => exec::install(&names),
-            Action::Remove => exec::remove(&names),
-            Action::Upgrade => exec::upgrade(),
+            Action::Install => &["xbps-install", "-S"],
+            Action::Remove => &["xbps-remove", "-R"],
+            Action::Upgrade => &["xbps-install", "-Su"],
         };
-        println!("\n{} Press Enter to go back.", if ok { "Done." } else { "Not completed." });
-        io::stdin().read_line(&mut String::new())?;
-        *term = ratatui::init();
-        if ok {
-            self.marked.clear();
-            self.info.clear();
-            self.asked.clear();
-            self.updates.clear();
-            self.all = merge(std::mem::take(&mut self.all), query::installed());
-            self.refilter();
-            self.loading = true;
-            self.load();
+        let mut args: Vec<String> = flags[1..].iter().map(|f| f.to_string()).collect();
+        args.append(&mut names);
+        self.start(flags[0], &args, term)
+    }
+
+    fn start(
+        &mut self,
+        program: &str,
+        args: &[String],
+        term: &mut DefaultTerminal,
+    ) -> io::Result<()> {
+        let mut command = exec::elevated(program);
+        command.args(args);
+        let size = term.size()?;
+        let (columns, rows) = super::draw::panel_size(size);
+        let title = format!("{program} {}", args.join(" "));
+        match Job::start(title, &command, columns, rows) {
+            Ok(job) => self.job = Some(job),
+            Err(e) => self.error = format!("cannot run script (util-linux): {e}"),
         }
         Ok(())
     }
 
+    fn job_key(&mut self, code: KeyCode, ctrl: bool) {
+        let Some(job) = &mut self.job else {
+            return;
+        };
+        match code {
+            KeyCode::PageUp => job.back = (job.back + 5).min(job.screen.lines.len()),
+            KeyCode::PageDown => job.back = job.back.saturating_sub(5),
+            KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') if job.ok.is_some() => {
+                if job.ok == Some(true) {
+                    self.marked.clear();
+                    self.marked_kernels.clear();
+                }
+                self.job = None;
+            }
+            // the terminal turns this into an interrupt for the command
+            KeyCode::Char('c') if ctrl => job.send(b"\x03"),
+            KeyCode::Char(c) if !ctrl => job.send(c.encode_utf8(&mut [0; 4]).as_bytes()),
+            KeyCode::Enter => job.send(b"\r"),
+            KeyCode::Backspace => job.send(b"\x7f"),
+            _ => {}
+        }
+    }
+
+    fn clean_key(&mut self, code: KeyCode) -> bool {
+        let Some(junk) = &self.junk else {
+            return code != KeyCode::Char('q');
+        };
+        let items = junk.items();
+        let last = items.len() - 1;
+        match code {
+            KeyCode::Char('q') => return false,
+            KeyCode::Down | KeyCode::Char('j') => self.clean_at = (self.clean_at + 1).min(last),
+            KeyCode::Up | KeyCode::Char('k') => self.clean_at = self.clean_at.saturating_sub(1),
+            KeyCode::Char(' ') => {
+                if let Item::Kernel(version) = &items[self.clean_at] {
+                    if !self.marked_kernels.remove(version) {
+                        self.marked_kernels.insert(version.clone());
+                    }
+                    self.clean_at = (self.clean_at + 1).min(last);
+                }
+            }
+            KeyCode::Char('a') => self.marked_kernels = junk.kernels.iter().cloned().collect(),
+            KeyCode::Enter => {
+                let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+                self.confirm = match &items[self.clean_at] {
+                    Item::Cache => Some((
+                        "remove outdated files from the cache".into(),
+                        words(&["xbps-remove", "-O"]),
+                    )),
+                    Item::Orphans if junk.orphans.is_empty() => None,
+                    Item::Orphans => Some((
+                        "remove orphaned packages".into(),
+                        words(&["xbps-remove", "-o"]),
+                    )),
+                    Item::Kernel(version) => {
+                        let mut versions: Vec<String> =
+                            self.marked_kernels.iter().cloned().collect();
+                        if versions.is_empty() {
+                            versions.push(version.clone());
+                        }
+                        let question = format!("remove kernel {}", versions.join(", "));
+                        let mut command = words(&["vkpurge", "rm"]);
+                        command.extend(versions);
+                        Some((question, command))
+                    }
+                };
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn reload(&mut self) {
+        self.info.clear();
+        self.asked.clear();
+        self.updates.clear();
+        self.junk = None;
+        self.all = merge(std::mem::take(&mut self.all), query::installed());
+        self.refilter();
+        self.loading = true;
+        self.load();
+    }
 }
 
 pub(super) fn pattern(query: &str) -> Pattern {

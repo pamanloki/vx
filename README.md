@@ -15,7 +15,11 @@ vx -u               upgrade (also: up)
 vx help             commands (vx help more for all)
 ```
 
-TUI: type to fuzzy search · `enter` install · `tab` Installed/All/Updates · `esc` then `space` mark, `x` remove, `U` upgrade, `d`/`u` scroll, `q` quit
+TUI: type to fuzzy search · `enter` install · `tab` Installed/All/Updates/Clean · `esc` then `space` mark, `x` remove, `U` upgrade, `d`/`u` scroll, `q` quit
+
+Installs run inside the right panel: type the sudo password and answer xbps there
+(needs `script` from util-linux). The Clean tab clears the package cache,
+orphans and old kernels.
 
 Nushell: add `use /usr/local/share/vx/vx.nu *` to `config.nu`.
 
