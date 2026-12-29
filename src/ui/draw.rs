@@ -22,7 +22,7 @@ pub(super) fn panel_size(screen: Size) -> (u16, u16) {
     } else {
         screen.width
     };
-    let height = screen.height.saturating_sub(5);
+    let height = screen.height.saturating_sub(4);
     let height = if screen.width >= 90 {
         height
     } else {
@@ -36,10 +36,13 @@ pub(super) fn panel_size(screen: Size) -> (u16, u16) {
 
 impl Browser {
     pub(super) fn draw(&mut self, f: &mut Frame) {
-        let [top, search, body, bottom] = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Length(3),
+        // the search box only takes room while it is in use
+        let box_height = if self.view != View::Clean && (self.typing || !self.query.is_empty()) { 3 } else { 0 };
+        let [top, search, body, status, bottom] = Layout::vertical([
+            Constraint::Length(2),
+            Constraint::Length(box_height),
             Constraint::Min(3),
+            Constraint::Length(1),
             Constraint::Length(1),
         ])
         .areas(f.area());
@@ -50,54 +53,56 @@ impl Browser {
         };
         self.draw_tabs(f, top);
         if self.view == View::Clean {
-            // no search here, so both panels get those rows too
-            let tall = |r: Rect| Rect {
-                y: search.y,
-                height: r.height + r.y - search.y,
-                ..r
-            };
-            let left = tall(left);
-            let right = if body.width >= 90 { tall(right) } else { right };
             self.draw_clean(f, left);
             match &self.job {
                 Some(job) => draw_job(job, f, right),
                 None => self.draw_detail(f, right),
             }
         } else {
-            self.draw_search(f, search);
+            if box_height > 0 {
+                self.draw_search(f, search);
+            }
             self.draw_list(f, left);
             match &self.job {
                 Some(job) => draw_job(job, f, right),
                 None => self.draw_info(f, right),
             }
         }
+        self.draw_status(f, status);
         self.draw_help(f, bottom);
+        if self.help {
+            help_box(f);
+        }
     }
 
     fn draw_tabs(&self, f: &mut Frame, area: Rect) {
-        let mut spans = vec![" vx ".bold().black().on_blue(), "  ".into()];
-        for (view, label) in VIEWS {
-            let count = match view {
-                View::Installed => self.all.iter().filter(|p| p.installed).count(),
-                View::All => self.all.len(),
-                View::Updates => self.updates.len(),
-                View::Clean => self
-                    .junk
-                    .as_ref()
-                    .map_or(0, |j| j.orphans.len() + j.kernels.len()),
-            };
-            let text = format!(" {label} {count} ");
-            spans.push(if view == self.view {
-                text.bold().reversed()
-            } else {
-                text.dim()
-            });
-            spans.push(" ".into());
-        }
-        if self.loading {
-            spans.push("  loading…".yellow());
-        }
-        f.render_widget(Paragraph::new(Line::from(spans)), area);
+        let views: Vec<(String, bool)> = VIEWS
+            .iter()
+            .map(|&(view, label)| {
+                let count = match view {
+                    View::Installed => self.all.iter().filter(|p| p.installed).count(),
+                    View::All => self.all.len(),
+                    View::Updates => self.updates.len(),
+                    View::Clean => self.junk.as_ref().map_or(0, |j| j.orphans.len() + j.kernels.len()),
+                };
+                (format!("{label} ({count})"), view == self.view)
+            })
+            .collect();
+        top_bar(f, area, &views);
+    }
+
+    /// One sentence about the system as it is now.
+    fn draw_status(&self, f: &mut Frame, area: Rect) {
+        let line = if self.loading {
+            Line::from(" loading…".yellow())
+        } else if !self.updates.is_empty() {
+            let n = self.updates.len();
+            let what = if n == 1 { "update" } else { "updates" };
+            Line::from(format!(" {n} {what} available → U upgrades").yellow())
+        } else {
+            Line::from(" system is up to date".green())
+        };
+        f.render_widget(Paragraph::new(line), area);
     }
 
     fn draw_search(&self, f: &mut Frame, area: Rect) {
@@ -400,37 +405,14 @@ impl Browser {
             if job.ok.is_some() {
                 &[("enter", "close"), ("pgup/pgdn", "scroll")]
             } else {
-                &[
-                    ("type", "answer, password is hidden"),
-                    ("enter", "send"),
-                    ("ctrl-c", "cancel"),
-                ]
+                &[("type", "answer, password is hidden"), ("enter", "send"), ("ctrl-c", "cancel")]
             }
         } else if self.view == View::Clean {
-            &[
-                ("enter", "clean"),
-                ("space", "mark kernel"),
-                ("a", "all kernels"),
-                ("tab", "view"),
-                ("q", "quit"),
-            ]
+            &[("enter", "clean"), ("space", "mark kernel"), ("a", "all kernels"), ("?", "help")]
         } else if self.typing {
-            &[
-                ("↑↓", "move"),
-                ("enter", "install"),
-                ("tab", "view"),
-                ("esc", "more keys"),
-            ]
+            &[("type", "search"), ("↑↓", "move"), ("enter", "install"), ("esc", "done")]
         } else {
-            &[
-                ("/", "search"),
-                ("space", "mark"),
-                ("enter", "install"),
-                ("x", "remove"),
-                ("U", "upgrade"),
-                ("d/u", "scroll"),
-                ("q", "quit"),
-            ]
+            &[("enter", "install"), ("space", "mark"), ("x", "remove"), ("U", "upgrade"), ("/", "search"), ("?", "help")]
         };
         let mut spans = vec![" ".into()];
         for (key, label) in keys {
@@ -439,6 +421,48 @@ impl Browser {
         }
         f.render_widget(Paragraph::new(Line::from(spans)), area);
     }
+}
+
+/// Tabs as solid blocks on a strip, the tool's name in a block on the right.
+fn top_bar(f: &mut Frame, area: Rect, views: &[(String, bool)]) {
+    let row = Rect { height: area.height.min(1), ..area };
+    let strip = Style::new().bg(Color::DarkGray).fg(Color::White);
+    let block = Style::new().bg(Color::Blue).fg(Color::Black);
+    let mut spans = Vec::new();
+    for (n, (label, on)) in views.iter().enumerate() {
+        let style = if *on { block } else { strip };
+        let (name, count) = label.split_once(" (").map_or((label.as_str(), None), |(a, b)| (a, Some(b)));
+        let title = Span::styled(format!(" {} {name}", n + 1), style);
+        spans.push(if *on { title.bold() } else { title });
+        if let Some(count) = count {
+            let count = Span::styled(format!(" ({count}"), style);
+            spans.push(if *on { count } else { count.fg(Color::Gray).dim() });
+        }
+        spans.push(Span::styled(" ", style));
+        spans.push(Span::styled(" ", strip));
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)).style(strip), row);
+    let name = " vx ".bold().fg(Color::Black).bg(Color::Blue);
+    f.render_widget(Paragraph::new(name).right_aligned(), row);
+}
+
+fn help_box(f: &mut Frame) {
+    let lines: Vec<Line> = [
+        "j k        move          g G    top / bottom",
+        "tab 1-4    change view   J K    scroll right panel",
+        "/          search        esc    clear",
+        "enter      install       space  mark",
+        "x          remove        U      upgrade all",
+        "a          all old kernels",
+        "r          refresh       q      quit",
+    ]
+    .map(Line::from)
+    .to_vec();
+    let area = f.area();
+    let (w, h) = (58.min(area.width), (lines.len() as u16 + 2).min(area.height));
+    let rect = Rect::new((area.width - w) / 2, (area.height - h) / 2, w, h);
+    f.render_widget(ratatui::widgets::Clear, rect);
+    f.render_widget(Paragraph::new(lines).block(panel(" keys ".into(), false)), rect);
 }
 
 /// Live output of the running command, newest at the bottom.

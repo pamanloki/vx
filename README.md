@@ -24,3 +24,16 @@ orphans and old kernels.
 Nushell: add `use /usr/local/share/vx/vx.nu *` to `config.nu`.
 
 Optional: `sudo`/`doas`, `xmirror` (`vx mirror`), `xtools` (`vx src sum`).
+
+## Keys shared by vx, gx, tx and sxu
+
+| key | does |
+| --- | --- |
+| `j` `k` / arrows | move |
+| `tab`, `1` `2` `3` | change view |
+| `/` | search |
+| `enter` | main action |
+| `r` | refresh |
+| `?` | all keys |
+| `esc` | back / clear |
+| `q` | quit |

@@ -56,6 +56,7 @@ pub(super) struct Browser {
     pub(super) view: View,
     pub(super) query: String,
     pub(super) typing: bool,
+    pub(super) help: bool,
     pub(super) marked: BTreeSet<String>,
     pub(super) info: HashMap<String, Vec<(String, Vec<String>)>>,
     pub(super) asked: String,
@@ -84,7 +85,8 @@ impl Browser {
             matcher: Matcher::new(Config::DEFAULT),
             view: View::Installed,
             query: String::new(),
-            typing: true,
+            typing: false,
+            help: false,
             marked: BTreeSet::new(),
             info: HashMap::new(),
             asked: String::new(),
@@ -237,11 +239,34 @@ impl Browser {
             return Ok(true);
         }
         self.error.clear();
+        if std::mem::take(&mut self.help) {
+            return Ok(true);
+        }
         if let Some((_, command)) = self.confirm.take() {
             if key.code == KeyCode::Char('y') {
                 self.start(&command[0], &command[1..], term)?;
             }
             return Ok(true);
+        }
+        if !self.typing {
+            match key.code {
+                KeyCode::Char('?') => {
+                    self.help = true;
+                    return Ok(true);
+                }
+                KeyCode::Char('r') => {
+                    if !self.loading {
+                        self.reload();
+                    }
+                    return Ok(true);
+                }
+                KeyCode::Char(c @ '1'..='4') => {
+                    self.view = VIEWS[c as usize - '1' as usize].0;
+                    self.refilter();
+                    return Ok(true);
+                }
+                _ => {}
+            }
         }
         if self.view == View::Clean && !(ctrl || key.code == KeyCode::Tab) {
             return Ok(self.clean_key(key.code));
@@ -274,8 +299,8 @@ impl Browser {
                 self.marked.clear();
                 self.refilter();
             }
-            KeyCode::Char('d') => self.scroll = self.scroll.saturating_add(3),
-            KeyCode::Char('u') => self.scroll = self.scroll.saturating_sub(3),
+            KeyCode::Char('d' | 'J') => self.scroll = self.scroll.saturating_add(3),
+            KeyCode::Char('u' | 'K') => self.scroll = self.scroll.saturating_sub(3),
             KeyCode::Char('j') => self.step(1),
             KeyCode::Char('k') => self.step(-1),
             KeyCode::Char('g') => self.step(isize::MIN / 2),
@@ -381,6 +406,8 @@ impl Browser {
                     self.clean_at = (self.clean_at + 1).min(last);
                 }
             }
+            KeyCode::Char('g') => self.clean_at = 0,
+            KeyCode::Char('G') => self.clean_at = last,
             KeyCode::Char('a') => self.marked_kernels = junk.kernels.iter().cloned().collect(),
             KeyCode::Enter => {
                 let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
