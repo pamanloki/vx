@@ -6,32 +6,32 @@ use crate::print;
 pub type Rows = &'static [(&'static str, &'static str, &'static str)];
 
 pub const BASIC: Rows = &[
-    ("vx", "", "browse everything"),
-    ("vx <pkg>", "vx info <pkg>", "details"),
-    ("vx -s <word>", "vx search <word>", "search"),
+    ("vpx", "", "browse everything"),
+    ("vpx <pkg>", "vpx info <pkg>", "details"),
+    ("vpx -s <word>", "vpx search <word>", "search"),
     ("", "", ""),
-    ("vx -i <pkg>", "vx add <pkg>", "install"),
-    ("vx -r <pkg>", "vx rm <pkg>", "remove"),
-    ("vx -u", "vx up", "update system"),
-    ("vx -c", "vx clean", "free disk space"),
+    ("vpx -i <pkg>", "vpx add <pkg>", "install"),
+    ("vpx -r <pkg>", "vpx rm <pkg>", "remove"),
+    ("vpx -u", "vpx up", "update system"),
+    ("vpx -c", "vpx clean", "free disk space"),
 ];
 
 pub const MORE: Rows = &[
-    ("", "vx ls [word]", "installed packages"),
-    ("", "vx files <pkg>", "files in a package"),
-    ("", "vx owns <file>", "who owns this file"),
-    ("vx -x <pkg>", "vx rdeps <pkg>", "what needs it"),
-    ("vx -d [date]", "vx log [date]", "install history"),
-    ("vx -k list", "vx kernel", "old kernels"),
-    ("vx -k remove <ver>", "vx kernel rm <ver>", "delete a kernel"),
-    ("vx -m", "vx mirror", "change mirror"),
+    ("", "vpx ls [word]", "installed packages"),
+    ("", "vpx files <pkg>", "files in a package"),
+    ("", "vpx owns <file>", "who owns this file"),
+    ("vpx -x <pkg>", "vpx rdeps <pkg>", "what needs it"),
+    ("vpx -d [date]", "vpx log [date]", "install history"),
+    ("vpx -k list", "vpx kernel", "old kernels"),
+    ("vpx -k remove <ver>", "vpx kernel rm <ver>", "delete a kernel"),
+    ("vpx -m", "vpx mirror", "change mirror"),
     ("", "", ""),
-    ("vx -l new <pkg>", "vx src new <pkg>", "create template"),
-    ("vx -l edit <pkg>", "vx src edit <pkg>", "edit template"),
-    ("vx -l checksum <pkg>", "vx src sum <pkg>", "update checksum"),
-    ("vx -l build <pkg>", "vx src build <pkg>", "build"),
-    ("vx -l install <pkg>", "vx src add <pkg>", "install your build"),
-    ("vx -l clean <pkg>", "vx src clean <pkg>", "remove build files"),
+    ("vpx -l new <pkg>", "vpx src new <pkg>", "create template"),
+    ("vpx -l edit <pkg>", "vpx src edit <pkg>", "edit template"),
+    ("vpx -l checksum <pkg>", "vpx src sum <pkg>", "update checksum"),
+    ("vpx -l build <pkg>", "vpx src build <pkg>", "build"),
+    ("vpx -l install <pkg>", "vpx src add <pkg>", "install your build"),
+    ("vpx -l clean <pkg>", "vpx src clean <pkg>", "remove build files"),
 ];
 
 pub fn show(rows: Rows, hint: &str) {
@@ -42,8 +42,8 @@ pub fn show(rows: Rows, hint: &str) {
         } else {
             print::line(&format!(
                 "  {}  {}  {text}",
-                print::paint("36", &format!("{short:<20}")),
-                print::paint("32", &format!("{word:<20}")),
+                print::paint("36", &format!("{short:<22}")),
+                print::paint("32", &format!("{word:<22}")),
             ));
         }
     }

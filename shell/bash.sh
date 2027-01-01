@@ -1,4 +1,4 @@
-_vx() {
+_vpx() {
     local cur=${COMP_WORDS[COMP_CWORD]} words=""
     local cmd=${COMP_WORDS[1]}
     case $cmd in
@@ -19,4 +19,4 @@ _vx() {
     esac
     mapfile -t COMPREPLY < <(compgen -W "$words" -- "$cur")
 }
-complete -F _vx vx
+complete -F _vpx vpx

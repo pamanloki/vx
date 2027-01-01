@@ -442,7 +442,7 @@ fn top_bar(f: &mut Frame, area: Rect, views: &[(String, bool)]) {
         spans.push(Span::styled(" ", strip));
     }
     f.render_widget(Paragraph::new(Line::from(spans)).style(strip), row);
-    let name = " vx ".bold().fg(Color::Black).bg(Color::Blue);
+    let name = " vpx ".bold().fg(Color::Black).bg(Color::Blue);
     f.render_widget(Paragraph::new(name).right_aligned(), row);
 }
 

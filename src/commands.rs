@@ -42,15 +42,15 @@ pub fn dispatch(args: &[&str]) -> Result<bool, String> {
             true
         }
         ["help", "more"] => {
-            help::show(help::MORE, "vx help  for the basics");
+            help::show(help::MORE, "vpx help  for the basics");
             true
         }
         ["-h" | "--help" | "help"] => {
-            help::show(help::BASIC, "no sudo needed · vx help more  for the rest");
+            help::show(help::BASIC, "no sudo needed · vpx help more  for the rest");
             true
         }
         ["-V" | "--version"] => {
-            print::line(concat!("vx ", env!("CARGO_PKG_VERSION")));
+            print::line(concat!("vpx ", env!("CARGO_PKG_VERSION")));
             true
         }
         ["add" | "i" | "install", names @ ..] if !names.is_empty() => exec::install(names),
@@ -112,7 +112,7 @@ pub fn dispatch(args: &[&str]) -> Result<bool, String> {
         ["src", action @ ("new" | "edit"), name, editor] => builder::run(action, name, Some(editor))?,
         ["src", action, name] => builder::run(action, name, None)?,
         ["add" | "i" | "install" | "rm" | "r" | "remove" | "up" | "update" | "upgrade" | "info" | "files" | "owns" | "rdeps" | "src" | "kernel" | "search" | "add-from" | "log" | "clean" | "mirror", ..] => {
-            return Err("wrong arguments, try vx help".into());
+            return Err("wrong arguments, try vpx help".into());
         }
         // exact name shows details, anything else searches
         [word] if !word.starts_with('-') => {
@@ -122,6 +122,6 @@ pub fn dispatch(args: &[&str]) -> Result<bool, String> {
                 search(word)?
             }
         }
-        _ => return Err("unknown command, try vx help".into()),
+        _ => return Err("unknown command, try vpx help".into()),
     })
 }

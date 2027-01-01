@@ -15,7 +15,7 @@ fn main() -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {
-            eprintln!("vx: {e}");
+            eprintln!("vpx: {e}");
             ExitCode::FAILURE
         }
     }

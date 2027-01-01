@@ -1,5 +1,5 @@
 //! Helpers around xbps-src. Works from any directory inside a void-packages tree,
-//! or from anywhere when $VX_DISTDIR (or $XBPS_DISTDIR) is set.
+//! or from anywhere when $VPX_DISTDIR (or $XBPS_DISTDIR) is set.
 
 use std::{env, fs, path::PathBuf, process::Command};
 
@@ -15,12 +15,12 @@ fn distdir() -> Result<PathBuf, String> {
             break;
         }
     }
-    ["VX_DISTDIR", "XBPS_DISTDIR"]
+    ["VPX_DISTDIR", "XBPS_DISTDIR"]
         .iter()
         .filter_map(env::var_os)
         .map(PathBuf::from)
         .find(|d| d.join("xbps-src").is_file())
-        .ok_or_else(|| "void-packages not found (cd there or set VX_DISTDIR)".into())
+        .ok_or_else(|| "void-packages not found (cd there or set VPX_DISTDIR)".into())
 }
 
 fn check_name(name: &str) -> Result<(), String> {

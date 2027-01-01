@@ -13,7 +13,7 @@ pub fn paint(code: &str, text: &str) -> String {
     if color { format!("\x1b[{code}m{text}\x1b[0m") } else { text.to_string() }
 }
 
-/// Print a line; exit quietly when the pipe is closed (`vx ls | head`).
+/// Print a line; exit quietly when the pipe is closed (`vpx ls | head`).
 pub fn line(text: &str) {
     use std::io::Write;
     if writeln!(stdout(), "{text}").is_err() {
@@ -34,7 +34,7 @@ pub fn packages(list: &[Entry]) -> bool {
 
 pub fn info(name: &str) -> bool {
     let Some(props) = query::info(name) else {
-        eprintln!("vx: package not found: {name}");
+        eprintln!("vpx: package not found: {name}");
         return false;
     };
     const SHOWN: [(&str, &str); 11] = [

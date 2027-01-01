@@ -38,7 +38,7 @@ pub fn run(mut cmd: Command) -> bool {
     match cmd.status() {
         Ok(status) => status.success(),
         Err(e) => {
-            eprintln!("vx: cannot run {:?}: {e}", cmd.get_program());
+            eprintln!("vpx: cannot run {:?}: {e}", cmd.get_program());
             false
         }
     }

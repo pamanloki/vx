@@ -1,6 +1,6 @@
 [package]
-name = "vx"
-version = "2.0.0"
+name = "vpx"
+version = "2.1.0"
 edition = "2024"
 license = "MIT"
 description = "Small, friendly front-end for XBPS"
